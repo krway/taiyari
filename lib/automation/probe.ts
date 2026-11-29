@@ -34,7 +34,7 @@ export async function probeInstagram():Promise<Probe>{
  const paths=['me?fields=id','me/accounts?fields=id,instagram_business_account{id,username}','me/businesses?fields=id,owned_instagram_accounts{id,username}','me/permissions'];
  const results=await Promise.all(paths.map(async path=>{
  try{const r=await request(base+path,{headers});
- const rows=Array.isArray(r.data?.data)?r.data.data:[];
+ const rows: {instagram_business_account?:{id?:string};owned_instagram_accounts?:{data?:{id?:string}[]};permission?:string;status?:string}[]=Array.isArray(r.data?.data)?r.data.data:[];
  const assets=rows.flatMap((row:{instagram_business_account?:{id?:string};owned_instagram_accounts?:{data?:{id?:string}[]}})=>[row.instagram_business_account,...(row.owned_instagram_accounts?.data??[])]).filter(a=>a&&typeof a.id==='string');
  const granted=rows.some((row:{permission?:string;status?:string})=>row.permission==='instagram_content_publish'&&row.status==='granted');
  return {path:path.split('?')[0],status:r.status,identity:typeof r.data?.id==='string',assets:assets.length,granted};
