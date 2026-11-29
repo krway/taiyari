@@ -1,7 +1,7 @@
 import 'server-only';
 type Probe = {ok:boolean; status?:number; detail:string; model?:string};
 async function request(url:string, init:RequestInit) {
- const response=await fetch(url,{...init,cache:'no-store',signal:AbortSignal.timeout(15000)});
+ const response=await fetch(url,{...init,cache:'no-store',signal:AbortSignal.timeout(12000)});
  return {status:response.status,data:await response.json()};
 }
 export async function probeGemini():Promise<Probe>{
@@ -9,22 +9,37 @@ export async function probeGemini():Promise<Probe>{
  if(!key)return {ok:false,detail:'Missing credential'};
  const headers={'x-goog-api-key':key,'Content-Type':'application/json'};
  try{
- const r=await request('https://generativelanguage.googleapis.com/v1beta/models',{headers});
+ const r=await request('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',{headers});
  if(r.status!==200)return {ok:false,status:r.status,detail:'Model discovery failed'};
- const models=Array.isArray(r.data.models)?r.data.models:[];
- const model=models.find((m:{name:string;supportedGenerationMethods?:string[]})=>/^models\/gemini-2\.5-flash$/.test(m.name)&&m.supportedGenerationMethods?.includes('generateContent'));
- if(!model)return {ok:false,detail:'Configured test model unavailable'};
- const g=await request('https://generativelanguage.googleapis.com/v1beta/'+model.name+':generateContent',{method:'POST',headers,body:JSON.stringify({contents:[{parts:[{text:'Reply with exactly the word READY.'}]}],generationConfig:{maxOutputTokens:128,thinkingConfig:{thinkingBudget:0}}})});
- const output=g.data.candidates?.[0]?.content?.parts?.map((p:{text?:string})=>p.text??'').join('').trim();
- return {ok:g.status===200&&output==='READY',status:g.status,model:model.name,detail:g.status===200&&output==='READY'?'Generation test passed':'Generation test failed'};
+ const models=(Array.isArray(r.data.models)?r.data.models:[]).filter((m:{name:string;supportedGenerationMethods?:string[]})=>/^models\/gemini-[\w.-]*flash[\w.-]*$/.test(m.name)&&!/(image|audio|tts|live|robotics|preview|experimental)/i.test(m.name)&&m.supportedGenerationMethods?.includes('generateContent'));
+ const names:string[]=models.map((m:{name:string})=>m.name);
+ const candidates=[...new Set(names)].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})).slice(0,3);
+ const attempts:string[]=[];
+ for(const model of candidates){
+ const g=await request('https://generativelanguage.googleapis.com/v1beta/'+model+':generateContent',{method:'POST',headers,body:JSON.stringify({contents:[{parts:[{text:'Reply with exactly the word READY.'}]}],generationConfig:{maxOutputTokens:256}})});
+ const output=g.data.candidates?.[0]?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('').trim();
+ if(g.status===200&&output==='READY')return {ok:true,status:200,model,detail:'Generation test passed'};
+ attempts.push(model+':'+g.status);
+ if(g.status===429||g.status===403||g.status===401)break;
+ }
+ return {ok:false,detail:'Generation attempts: '+(attempts.join(', ')||'No eligible Flash models')};
  }catch{return {ok:false,detail:'Network or response error'};}
 }
 export async function probeInstagram():Promise<Probe>{
  const token=process.env.INSTAGRAM_ACCESS_TOKEN;
  if(!token)return {ok:false,detail:'Missing credential'};
+ const headers={Authorization:'Bearer '+token};
  try{
- const r=await request('https://graph.facebook.com/v25.0/me?fields=id',{headers:{Authorization:'Bearer '+token}});
- const ok=r.status===200&&typeof r.data.id==='string'&&r.data.id.length>0;
- return {ok,status:r.status,detail:ok?'Identity found; Instagram asset and publishing permission not verified': 'Identity missing or request failed; response keys: '+Object.keys(r.data??{}).filter(k=>/^(id|data|error|success|name)$/.test(k)).join(',')};
+ const base='https://graph.facebook.com/v25.0/';
+ const paths=['me?fields=id','me/accounts?fields=id,instagram_business_account{id,username}','me/businesses?fields=id,owned_instagram_accounts{id,username}','me/permissions'];
+ const results=await Promise.all(paths.map(async path=>{
+ try{const r=await request(base+path,{headers});
+ const rows=Array.isArray(r.data?.data)?r.data.data:[];
+ const assets=rows.flatMap((row:{instagram_business_account?:{id?:string};owned_instagram_accounts?:{data?:{id?:string}[]}})=>[row.instagram_business_account,...(row.owned_instagram_accounts?.data??[])]).filter(a=>a&&typeof a.id==='string');
+ const granted=rows.some((row:{permission?:string;status?:string})=>row.permission==='instagram_content_publish'&&row.status==='granted');
+ return {path:path.split('?')[0],status:r.status,identity:typeof r.data?.id==='string',assets:assets.length,granted};
+ }catch{return {path:path.split('?')[0],status:0,identity:false,assets:0,granted:false};}
+ }));
+ return {ok:results.some(r=>r.assets>0)&&results.some(r=>r.granted),detail:JSON.stringify(results)};
  }catch{return {ok:false,detail:'Network or response error'};}
 }
