@@ -11,7 +11,7 @@ class InstagramError(RuntimeError):
 
 class Instagram:
     def __init__(self, token, account_id, version, transport=None):
-        if not token or not re.fullmatch(r"[0-9]+",account_id) or not re.fullmatch(r"v[0-9]+\\.0",version):
+        if not token or not re.fullmatch(r"[0-9]+",account_id) or not re.fullmatch(r"v[0-9]+\.0",version):
             raise ValueError("Missing or invalid Instagram configuration")
         self.token, self.account_id, self.version = token, account_id, version
         self.transport = transport or self._request
