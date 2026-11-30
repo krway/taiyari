@@ -30,6 +30,15 @@ export async function probeInstagram():Promise<Probe>{
  if(!token)return {ok:false,detail:'Missing credential'};
  const headers={Authorization:'Bearer '+token};
  try{
+ const direct=await request('https://graph.instagram.com/v25.0/me?fields=user_id,username',{headers}).then(r=>{
+ const id=String(r.data?.user_id??r.data?.id??'');
+ const matches=r.data?.username?.toLowerCase()==='taiyaari.in';
+ return {status:r.status,identity:/^[0-9]+$/.test(id),matches,accountId:matches&&/^[0-9]+$/.test(id)?id:undefined,errorCode:typeof r.data?.error?.code==='number'?r.data.error.code:undefined};
+ }).catch(()=>({status:0,identity:false,matches:false,accountId:undefined,errorCode:undefined}));
+ if(direct.status===200&&direct.identity&&direct.matches){
+ const limit=await request('https://graph.instagram.com/v25.0/'+direct.accountId+'/content_publishing_limit?fields=config,quota_usage',{headers}).then(r=>({status:r.status,errorCode:typeof r.data?.error?.code==='number'?r.data.error.code:undefined})).catch(()=>({status:0}));
+ return {ok:limit.status===200,status:direct.status,detail:JSON.stringify({direct,limit})};
+ }
  const base='https://graph.facebook.com/v25.0/';
  const paths=['me?fields=id,username','me?fields=id','me/accounts?fields=id,instagram_business_account{id,username}','me/businesses?fields=id,owned_instagram_accounts{id,username}','me/permissions'];
  const results=await Promise.all(paths.map(async path=>{
@@ -40,6 +49,6 @@ export async function probeInstagram():Promise<Probe>{
  return {path:path.split('?')[0],status:r.status,identity:typeof r.data?.id==='string',assets:assets.length,granted,errorCode:typeof r.data?.error?.code==='number'?r.data.error.code:undefined};
  }catch{return {path:path.split('?')[0],status:0,identity:false,assets:0,granted:false};}
  }));
- return {ok:results.some(r=>r.assets>0)&&results.some(r=>r.granted),detail:JSON.stringify(results)};
+ return {ok:results.some(r=>r.assets>0)&&results.some(r=>r.granted),detail:JSON.stringify({direct,facebook:results})};
  }catch{return {ok:false,detail:'Network or response error'};}
 }
