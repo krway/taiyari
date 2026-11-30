@@ -1,0 +1,12 @@
+{
+  "topic": "Percentage shortcut",
+  "question": "What is 15% of 240?",
+  "options": [
+    "24",
+    "30",
+    "36",
+    "42"
+  ],
+  "answer": 2,
+  "explanation": "10% of 240 = 24. 5% is half of 10% = 12. Add: 24 + 12 = 36."
+}
